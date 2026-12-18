@@ -203,6 +203,130 @@ describe('Voice Delivery API (e2e)', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(status);
     });
+
+    it('shows the phone number, opens and speech errors a device sent', async () => {
+      const meA = (
+        await api()
+          .put('/users/me/phone')
+          .set('Authorization', `Bearer ${tokenA}`)
+          .send({ phone: '010-9876-5432' })
+          .expect(200)
+      ).body as { id: number; phone: string };
+      expect(meA.phone).toBe('01098765432');
+
+      await api()
+        .post('/events')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          appVersion: '1.0',
+          platform: 'android',
+          events: [
+            { type: 'app_open' },
+            { type: 'record_start' },
+            { type: 'speech_error', detail: 'not-allowed' },
+          ],
+        })
+        .expect(204);
+
+      const summary = (
+        await api()
+          .get('/admin/usage')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .expect(200)
+      ).body as {
+        withPhone: number;
+        trackingSince: string | null;
+        today: { opens: number; openUsers: number };
+        accounts: Record<string, unknown>[];
+      };
+      expect(summary.accounts.find((a) => a.id === meA.id)).toMatchObject({
+        phone: '01098765432',
+        opensToday: 1,
+        opensMonth: 1,
+        recordStartsMonth: 1,
+        speechErrorsMonth: 1,
+        appVersion: '1.0',
+        platform: 'android',
+        status: 'opens_only',
+      });
+      expect(summary.withPhone).toBeGreaterThanOrEqual(1);
+      expect(summary.today.openUsers).toBeGreaterThanOrEqual(1);
+      expect(summary.trackingSince).not.toBeNull();
+
+      const auth = { Authorization: `Bearer ${adminToken}` };
+      const series = (
+        await api()
+          .get(`/admin/usage/series?unit=week&userId=${meA.id}`)
+          .set(auth)
+          .expect(200)
+      ).body as { opens: number }[];
+      expect(series).toHaveLength(12);
+      expect(series[series.length - 1]).toMatchObject({
+        opens: 1,
+        openUsers: 1,
+      });
+
+      const daily = (
+        await api()
+          .get(`/admin/usage/daily?userId=${meA.id}`)
+          .set(auth)
+          .expect(200)
+      ).body as { opens: number; speechErrors: number }[];
+      expect(daily).toHaveLength(56);
+      expect(daily.reduce((sum, d) => sum + d.opens, 0)).toBe(1);
+      expect(daily.reduce((sum, d) => sum + d.speechErrors, 0)).toBe(1);
+
+      const errors = (
+        await api()
+          .get(`/admin/usage/errors?unit=day&userId=${meA.id}`)
+          .set(auth)
+          .expect(200)
+      ).body as unknown[];
+      expect(errors).toEqual([
+        { type: 'speech_error', detail: 'not-allowed', count: 1, users: 1 },
+      ]);
+
+      const events = (
+        await api()
+          .get(`/admin/usage/events?userId=${meA.id}`)
+          .set(auth)
+          .expect(200)
+      ).body as { type: string }[];
+      expect(events.map((e) => e.type).sort()).toEqual([
+        'app_open',
+        'record_start',
+        'speech_error',
+      ]);
+    });
+
+    it('validates phone numbers and events', async () => {
+      await api()
+        .put('/users/me/phone')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .send({ phone: '02-123-4567' })
+        .expect(400);
+      await api()
+        .post('/events')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .send({
+          appVersion: '1.0',
+          platform: 'android',
+          events: [{ type: 'x' }],
+        })
+        .expect(400);
+      await api()
+        .post('/events')
+        .send({
+          appVersion: '1.0',
+          platform: 'web',
+          events: [{ type: 'app_open' }],
+        })
+        .expect(401);
+      await api()
+        .get('/admin/usage/daily')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(400);
+    });
   });
 
   describe('/deliveries', () => {

@@ -19,6 +19,7 @@ describe('AuthService', () => {
     loginId: null,
     password: null,
     fullName: '',
+    phone: null,
     churchName: 'joongang',
     createdAt: new Date(),
     updatedAt: new Date(),

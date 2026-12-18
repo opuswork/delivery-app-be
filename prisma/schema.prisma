@@ -26,12 +26,18 @@ model User {
   /// Empty for device accounts.
   fullName      String           @default("") @db.VarChar(50)
   churchName    String           @default("joongang") @db.VarChar(100)
+  /// Phone number the person typed into the app, digits only ("01012345678").
+  /// Not unique: one person can have several devices or reinstall the app.
+  /// CHECK: ^01[0-9]{8,9}$
+  phone         String?          @db.VarChar(11)
   /// For device accounts: when the app was first opened.
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
   deliveries    DeliveryRecord[]
+  events        AppEvent[]
 
   @@index([loginId])
+  @@index([phone])
   @@map("users")
 }
 
@@ -55,4 +61,25 @@ model DeliveryRecord {
 
   @@index([userid, delivery_date])
   @@map("delivery_records")
+}
+
+/// Something a person did in the app (opened it, started recording, …), sent
+/// by the app to show on the dashboard how the app is used and where it fails.
+model AppEvent {
+  id         BigInt   @id @default(autoincrement())
+  userid     Int
+  user       User     @relation(fields: [userid], references: [id], onDelete: Cascade)
+  /// CHECK: type IN ('app_open', 'record_start', 'record_complete',
+  /// 'speech_error', 'save_success', 'save_fail', 'handsfree_on')
+  type       String   @db.VarChar(30)
+  /// e.g. the speech error code; may be empty.
+  detail     String   @default("") @db.VarChar(200)
+  appVersion String   @default("") @db.VarChar(20)
+  /// android | ios | web. CHECK: platform IN ('android', 'ios', 'web')
+  platform   String   @db.VarChar(10)
+  createdAt  DateTime @default(now())
+
+  @@index([userid, createdAt])
+  @@index([type, createdAt])
+  @@map("app_events")
 }
